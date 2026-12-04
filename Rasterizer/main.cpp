@@ -8,6 +8,10 @@
 #include "triangleVertices.h"
 #include "roomVertices.h"
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#include "load_texture.h"
+
 using namespace std;
 
 const char *vertexShaderSource = load_file("vertex.glsl");
@@ -51,6 +55,9 @@ int main()
 
     unsigned int shaderProgramTriangle = compileShaderProgram(vertexShaderSource, fragmentShaderTealSource);
 
+    unsigned int crateTextureID = load_texture("./images/crate.png");
+    unsigned int plantTextureID = load_texture("./images/potted_plant_64x64_claude.png");
+
     //First Object
     unsigned int VAO_Triangle, VBO_Triangle;
     glGenVertexArrays(1, &VAO_Triangle);
@@ -75,7 +82,7 @@ int main()
     unsigned int VAO_Triangle_room, VBO_Triangle_room;
     glGenVertexArrays(1, &VAO_Triangle_room);
     glGenBuffers(1, &VBO_Triangle_room);
-    glBindBuffer(GL_ARRAY_BUFFER, VBO_Triangle);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_Triangle_room);
     glBufferData(GL_ARRAY_BUFFER, sizeof(roomVertices), roomVertices, GL_STATIC_DRAW);
     glBindVertexArray(VAO_Triangle_room);
 
@@ -173,7 +180,7 @@ int main()
                 double delta_x = x - mouse_x;
                 double delta_y = y - mouse_y;
 
-                rotation += delta_x * 0.01f;
+                rotation -= delta_x * 0.01f;
             }
             else{
 
@@ -236,6 +243,23 @@ int main()
         //First Object
         glUseProgram(shaderProgramTriangle);
 
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, plantTextureID);
+
+        float billboardX = modelToWorld[3];
+        float billboardZ = modelToWorld[11];
+
+        float offsetX = billboardX - camera_x;
+        float offsetZ = billboardZ - camera_z;
+
+        float angle = atan2(offsetZ, offsetX);
+        angle += 3.14/2;
+
+        modelToWorld[0] = cos(angle);
+        modelToWorld[2] = -sin(angle);
+        modelToWorld[8] = sin(angle);
+        modelToWorld[10] = cos(angle);
+
         glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld);
         glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
         glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
@@ -247,12 +271,15 @@ int main()
         //Second Object
         glUseProgram(shaderProgramTriangle);
 
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, crateTextureID);
+
         glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_room);
         glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
         glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
         glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
 
-        glBindVertexArray(VAO_Triangle);
+        glBindVertexArray(VAO_Triangle_room);
         glDrawArrays(GL_TRIANGLES, 0, 24);
 
         glfwSwapBuffers(window);
