@@ -3,6 +3,10 @@
 #include <compile_shader_program.h>
 #include <iostream>
 #include <cmath>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "file_util.h"
 #include "triangleVertices.h"
@@ -21,6 +25,100 @@ const char *fragmentShaderTealSource = load_file("fragment.glsl");
 void framebuffer_size_callback(GLFWwindow *window, int width, int height)
 {
     glViewport(0, 0, width, height);
+}
+
+vector<float> loadOBJ(const string& filepath){
+
+    struct Vec2 {float u,v;};
+    struct Vec3 {float x, y, z;};
+
+    vector<Vec3> temp_pos;
+    vector<Vec2> temp_uvs;
+    vector<Vec3> temp_norms;
+    vector<float> OBJVertices;
+
+    ifstream file(filepath);
+    if(!file.is_open()){
+        return OBJVertices;
+    }
+
+    string line;
+
+    //Reading through the file
+    while(getline(file, line)){
+        istringstream iss(line);
+        string prefix;
+        iss >> prefix;
+
+        //expect a lot of if statements because I am a hack
+
+        if(prefix == "v"){
+            Vec3 pos;
+            iss >> pos.x >> pos.y >> pos.z;
+            temp_pos.push_back(pos);
+        } 
+        else if(prefix == "vt"){
+            Vec2 uvs;
+            iss >> uvs.u >> uvs.v;
+            temp_uvs.push_back(uvs);
+        }
+        else if(prefix == "vn"){
+            Vec3 norms;
+            iss >> norms.x >> norms.y >> norms.z;
+            temp_norms.push_back(norms);
+        }
+        else if(prefix == "f"){
+            vector<vector<float>> faceVerts;
+            string temp;
+
+            while(iss >> temp){
+                istringstream tempStream(temp);
+                string indexStr;
+                int vIndex = 0;
+                int vtIndex = 0;
+                int vnIndex = 0;
+
+                if (getline(tempStream, indexStr, '/') && !indexStr.empty()){
+                    vIndex = stoi(indexStr);
+                } 
+
+                if (getline(tempStream, indexStr, '/') && !indexStr.empty()){
+                    vtIndex = stoi(indexStr);
+                } 
+
+                if (getline(tempStream, indexStr, '/') && !indexStr.empty()){
+                    vnIndex = stoi(indexStr);
+                } 
+
+                if(vIndex < 0){
+                    vIndex = temp_pos.size() + vIndex + 1;
+                }
+
+                if(vtIndex < 0){
+                    vtIndex = temp_uvs.size() + vtIndex + 1;
+                }
+
+                if(vnIndex < 0){
+                    vnIndex = temp_norms.size() + vnIndex + 1;
+                }
+
+                Vec3 pos = (vIndex > 0) ? temp_pos[vIndex - 1] : Vec3{0, 0, 0};
+                Vec2 uv = (vtIndex > 0) ? temp_uvs[vtIndex - 1] : Vec2{0, 0};
+                Vec3 nrms = (vnIndex > 0) ? temp_norms[vnIndex - 1] : Vec3{0, 1, 0};
+
+                faceVerts.push_back({pos.x, pos.y, pos.z, uv.u, uv.v, nrms.x, nrms.y, nrms.z});
+            }
+
+            for(size_t i = 1; i + 1 < faceVerts.size(); ++i){
+                for(int corner : {0, (int)i, (int) i + 1}){
+                    OBJVertices.insert(OBJVertices.end(), faceVerts[corner].begin(), faceVerts[corner].end());
+                }
+            }
+        }
+    }
+
+    return OBJVertices;
+
 }
 
 int main()
@@ -67,7 +165,7 @@ int main()
     glBindVertexArray(VAO_Triangle);
 
     //Positions
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void *)0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void *)0);
     glEnableVertexAttribArray(0);
 
     //UVs
@@ -98,6 +196,29 @@ int main()
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void *)(5 * sizeof(float)));
     glEnableVertexAttribArray(2);
 
+    //Third/OBJ Object
+    vector<float> OBJVertices = loadOBJ("./objs/test.obj");
+    int OBJVertexCount = OBJVertices.size() / 8;
+
+    unsigned int VAO_OBJ, VBO_OBJ;
+    glGenVertexArrays(1, &VAO_OBJ);
+    glGenBuffers(1, &VBO_OBJ);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_OBJ);
+    glBufferData(GL_ARRAY_BUFFER, OBJVertices.size() * sizeof(float), OBJVertices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(VAO_OBJ);
+
+    //Positions
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    //UVs
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1);
+
+    //Normals
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(2);
+
     int modelToWorldPointer = glGetUniformLocation(shaderProgramTriangle, "modelToWorld");
     int worldToCameraPointer = glGetUniformLocation(shaderProgramTriangle, "worldToCamera");
     int projectionPointer = glGetUniformLocation(shaderProgramTriangle, "projection");
@@ -126,6 +247,13 @@ int main()
         0,  0, 0,  1, 
     };
 
+    float modelToWorld_OBJ[] = {
+        1, 0, 0, 5,
+        0, 1, 0, 0,
+        0, 0, 1, -15, 
+        0, 0, 0, 1
+    };
+
     float worldToCamera[] = {
         1, 0, 0, 0,
         0, 1, 0, 0,
@@ -143,7 +271,7 @@ int main()
     float toClippingSpace[] = {
         nearPlane/right, 0, 0, 0,
         0, nearPlane/top, 0, 0,
-        0, 0, -2/(farPlane - nearPlane), -(farPlane + nearPlane)/(farPlane - nearPlane),
+        0, 0, 1/(farPlane - nearPlane), 0,
         0, 0, 0, 1
     };
 
@@ -204,8 +332,8 @@ int main()
         //Update
         if(glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS){
 
-            camera_x += camera_right_x * speed;
-            camera_z += camera_right_z * speed;
+            camera_x -= camera_right_x * speed;
+            camera_z -= camera_right_z * speed;
         }
 
         if(glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS){
@@ -222,8 +350,8 @@ int main()
 
         if(glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS){
 
-            camera_x += camera_forward_x * speed;
-            camera_z += camera_forward_z * speed;
+            camera_x -= camera_forward_x * speed;
+            camera_z -= camera_forward_z * speed;
         }
 
         //Camera position
@@ -238,7 +366,7 @@ int main()
 
         //Draw
         glClearColor(0.f, 0.f, 0.f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         //First Object
         glUseProgram(shaderProgramTriangle);
@@ -281,6 +409,18 @@ int main()
 
         glBindVertexArray(VAO_Triangle_room);
         glDrawArrays(GL_TRIANGLES, 0, 24);
+
+        //OBJ Object
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, crateTextureID);
+
+        glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_OBJ);
+        glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
+        glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
+        glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
+
+        glBindVertexArray(VAO_OBJ);
+        glDrawArrays(GL_TRIANGLES, 0, OBJVertexCount);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
