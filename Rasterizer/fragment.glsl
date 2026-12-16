@@ -12,7 +12,7 @@ void main(){
     //FragColor = vec4((pos.x + 1)/2, (pos.y + 1)/2. 0.0f, 1.0f);
 
     FragColor = texture(texture0, uv);
-    if(FragColor.w == 0){
+    if(FragColor.w <= 0.1){
         discard;
     }
 }

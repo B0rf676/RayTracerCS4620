@@ -11,6 +11,7 @@
 #include "file_util.h"
 #include "triangleVertices.h"
 #include "roomVertices.h"
+#include "screenVertices.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -21,6 +22,10 @@ using namespace std;
 const char *vertexShaderSource = load_file("vertex.glsl");
 
 const char *fragmentShaderTealSource = load_file("fragment.glsl");
+
+const char *passthroughVertexShaderSource = load_file("passthroughVertex.glsl");
+const char *backgroundFragmentShaderSource = load_file("backgroundFragment.glsl");
+const char *foregroundFragmentShaderSource = load_file("foregroundFragment.glsl");
 
 void framebuffer_size_callback(GLFWwindow *window, int width, int height)
 {
@@ -152,9 +157,12 @@ int main()
     }
 
     unsigned int shaderProgramTriangle = compileShaderProgram(vertexShaderSource, fragmentShaderTealSource);
+    unsigned int backgroundShaderProgramTriangle = compileShaderProgram(passthroughVertexShaderSource, backgroundFragmentShaderSource);
+    unsigned int foregroundShaderProgramTriangle = compileShaderProgram(passthroughVertexShaderSource, foregroundFragmentShaderSource);
 
     unsigned int crateTextureID = load_texture("./images/crate.png");
     unsigned int plantTextureID = load_texture("./images/potted_plant_64x64_claude.png");
+    unsigned int handTextureID = load_texture("./images/hand_empty_64x64_claude.png");
 
     //First Object
     unsigned int VAO_Triangle, VBO_Triangle;
@@ -219,6 +227,18 @@ int main()
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(2);
 
+    //Fourth Object
+    unsigned int VAO_Triangle_screen, VBO_Triangle_screen;
+    glGenVertexArrays(1, &VAO_Triangle_screen);
+    glGenBuffers(1, &VBO_Triangle_screen);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_Triangle_screen);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(screenVertices), screenVertices, GL_STATIC_DRAW);
+    glBindVertexArray(VAO_Triangle_screen);
+
+    //UVs
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)(0 * sizeof(float)));
+    glEnableVertexAttribArray(0);
+
     int modelToWorldPointer = glGetUniformLocation(shaderProgramTriangle, "modelToWorld");
     int worldToCameraPointer = glGetUniformLocation(shaderProgramTriangle, "worldToCamera");
     int projectionPointer = glGetUniformLocation(shaderProgramTriangle, "projection");
@@ -229,7 +249,7 @@ int main()
 
     float FOV = 45;
     float radians = FOV/360 * 2 * 3.14f;
-    float aspectRatio = 800/600.0f;
+    float aspectRatio = 1600/1200.0f;
     float top = nearPlane * tan(radians/2);
     float right = top * aspectRatio;
 
@@ -271,7 +291,7 @@ int main()
     float toClippingSpace[] = {
         nearPlane/right, 0, 0, 0,
         0, nearPlane/top, 0, 0,
-        0, 0, 1/(farPlane - nearPlane), 0,
+        0, 0, -2/(farPlane - nearPlane), -(farPlane + nearPlane) / (farPlane - nearPlane),
         0, 0, 0, 1
     };
 
@@ -286,16 +306,26 @@ int main()
     float camera_x = 0;
     float camera_z = 0;
 
-    float speed = 0.005f;
+    float speed = 3.f;
 
     float rotation = 0;
+    float objRotation = 0;
+    float objSpeed = 0.5;
 
     double mouse_x = 0;
     double mouse_y = 0;
     bool last_hover = false;
 
+    double lastTime = glfwGetTime();
+
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+
     while (!glfwWindowShouldClose(window))
     {
+
+        double now = glfwGetTime();
+        float deltaTime = now - lastTime;
+        lastTime = now;
 
         if(glfwGetWindowAttrib(window, GLFW_HOVERED)){
             double x;
@@ -308,7 +338,7 @@ int main()
                 double delta_x = x - mouse_x;
                 double delta_y = y - mouse_y;
 
-                rotation -= delta_x * 0.01f;
+                rotation -= delta_x * 6.0f * deltaTime;
             }
             else{
 
@@ -332,26 +362,30 @@ int main()
         //Update
         if(glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS){
 
-            camera_x -= camera_right_x * speed;
-            camera_z -= camera_right_z * speed;
+            camera_x -= camera_right_x * speed * deltaTime;
+            camera_z -= camera_right_z * speed * deltaTime;
         }
 
         if(glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS){
 
-            camera_x += camera_right_x * speed;
-            camera_z += camera_right_z * speed;
+            camera_x += camera_right_x * speed * deltaTime;
+            camera_z += camera_right_z * speed * deltaTime;
         }
 
         if(glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS){
 
-            camera_x += camera_forward_x * speed;
-            camera_z += camera_forward_z * speed;
+            camera_x += camera_forward_x * speed * deltaTime;
+            camera_z += camera_forward_z * speed * deltaTime;
         }
 
         if(glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS){
 
-            camera_x -= camera_forward_x * speed;
-            camera_z -= camera_forward_z * speed;
+            camera_x -= camera_forward_x * speed * deltaTime;
+            camera_z -= camera_forward_z * speed * deltaTime;
+        }
+
+        if(glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS){
+            glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
 
         //Camera position
@@ -368,33 +402,42 @@ int main()
         glClearColor(0.f, 0.f, 0.f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        //First Object
-        glUseProgram(shaderProgramTriangle);
-
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, plantTextureID);
-
-        float billboardX = modelToWorld[3];
-        float billboardZ = modelToWorld[11];
-
-        float offsetX = billboardX - camera_x;
-        float offsetZ = billboardZ - camera_z;
-
-        float angle = atan2(offsetZ, offsetX);
-        angle += 3.14/2;
-
-        modelToWorld[0] = cos(angle);
-        modelToWorld[2] = -sin(angle);
-        modelToWorld[8] = sin(angle);
-        modelToWorld[10] = cos(angle);
-
-        glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld);
-        glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
-        glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
-        glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
-
-        glBindVertexArray(VAO_Triangle);
+        //Background
+        glDisable(GL_DEPTH_TEST);
+        glUseProgram(backgroundShaderProgramTriangle);
+        glBindVertexArray(VAO_Triangle_screen);
         glDrawArrays(GL_TRIANGLES, 0, 6);
+        glEnable(GL_DEPTH_TEST);
+
+        glClear(GL_DEPTH_BUFFER_BIT);
+
+        //First Object
+        // glUseProgram(shaderProgramTriangle);
+
+        // glActiveTexture(GL_TEXTURE0);
+        // glBindTexture(GL_TEXTURE_2D, plantTextureID);
+
+        // float billboardX = modelToWorld[3];
+        // float billboardZ = modelToWorld[11];
+
+        // float offsetX = billboardX - camera_x;
+        // float offsetZ = billboardZ - camera_z;
+
+        // float angle = atan2(offsetZ, offsetX);
+        // angle += 3.14/2;
+
+        // modelToWorld[0] = cos(angle);
+        // modelToWorld[2] = -sin(angle);
+        // modelToWorld[8] = sin(angle);
+        // modelToWorld[10] = cos(angle);
+
+        // glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld);
+        // glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
+        // glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
+        // glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
+
+        // glBindVertexArray(VAO_Triangle);
+        // glDrawArrays(GL_TRIANGLES, 0, 6);
 
         //Second Object
         glUseProgram(shaderProgramTriangle);
@@ -414,6 +457,13 @@ int main()
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, crateTextureID);
 
+        objRotation += objSpeed * deltaTime;
+
+        modelToWorld_OBJ[0] = cos(objRotation);
+        modelToWorld_OBJ[2] = -sin(objRotation);
+        modelToWorld_OBJ[8] = sin(objRotation);
+        modelToWorld_OBJ[10] = cos(objRotation);
+
         glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_OBJ);
         glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
         glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
@@ -422,12 +472,24 @@ int main()
         glBindVertexArray(VAO_OBJ);
         glDrawArrays(GL_TRIANGLES, 0, OBJVertexCount);
 
+        //Draw foreground
+        // glClear(GL_DEPTH_BUFFER_BIT);
+        // glDisable(GL_DEPTH_TEST);
+        // glUseProgram(foregroundShaderProgramTriangle);
+        // glActiveTexture(GL_TEXTURE0);
+        // glBindTexture(GL_TEXTURE_2D, handTextureID);
+
+        // glBindVertexArray(VAO_Triangle_screen);
+        // glDrawArrays(GL_TRIANGLES, 0, 6);
+        // glEnable(GL_DEPTH_TEST);
+    
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
     glDeleteVertexArrays(1, &VAO_Triangle);
     glDeleteBuffers(1, &VBO_Triangle);
+    glDeleteBuffers(1, &VAO_OBJ);
     glDeleteProgram(shaderProgramTriangle);
 
     glfwTerminate();
