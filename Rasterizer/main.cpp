@@ -165,6 +165,11 @@ int main()
     unsigned int crateTextureID = load_texture("./images/crate.png");
     unsigned int plantTextureID = load_texture("./images/potted_plant_64x64_claude.png");
     unsigned int handTextureID = load_texture("./images/hand_empty_64x64_claude.png");
+    unsigned int teaTextureID = load_texture("./images/TeaPartyPink.jpg");
+
+    stbi_set_flip_vertically_on_load(true);
+
+    unsigned int houseTextureID = load_texture("./images/House.png");
 
     //First Object
     unsigned int VAO_Triangle, VBO_Triangle;
@@ -222,12 +227,35 @@ int main()
     glEnableVertexAttribArray(0);
 
     //UVs
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
 
     //Normals
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(2);
+
+    //Fifth Object
+    vector<float> teaVertices = loadOBJ("./objs/TeaParty.obj");
+    int teaVertexCount = teaVertices.size() / 8;
+
+    unsigned int VAO_TEA, VBO_TEA;
+    glGenVertexArrays(1, &VAO_TEA);
+    glGenBuffers(1, &VBO_TEA);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_TEA);
+    glBufferData(GL_ARRAY_BUFFER, teaVertices.size() * sizeof(float), teaVertices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(VAO_TEA);
+
+    //Positions
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    //UVs
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    //Normals
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(3);
 
     //Fourth Object
     unsigned int VAO_Triangle_screen, VBO_Triangle_screen;
@@ -240,6 +268,40 @@ int main()
     //UVs
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)(0 * sizeof(float)));
     glEnableVertexAttribArray(0);
+
+    //Tea Party Animation
+    struct Animframe{
+        unsigned int VAO;
+        unsigned int VBO;
+        int vertexCount;
+    };
+
+    vector<Animframe> animFrames;
+    int totalFrames = 96;
+
+    for(int i = 1; i <= totalFrames; i++){
+        char path[128];
+        snprintf(path, sizeof(path), "./objs./anims/TeaPartyFrame%04d.obj", i);
+
+        vector<float> verts = loadOBJ(path);
+        Animframe frame;
+        frame.vertexCount = verts.size() / 8;
+
+        glGenVertexArrays(1, &frame.VAO);
+        glGenBuffers(1, &frame.VBO);
+        glBindVertexArray(frame.VAO);
+        glBindBuffer(GL_ARRAY_BUFFER, frame.VBO);
+        glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(5 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+
+        animFrames.push_back(frame);
+    };
 
     int modelToWorldPointer = glGetUniformLocation(shaderProgramTriangle, "modelToWorld");
     int worldToCameraPointer = glGetUniformLocation(shaderProgramTriangle, "worldToCamera");
@@ -254,6 +316,7 @@ int main()
     float aspectRatio = 1600/1200.0f;
     float top = nearPlane * tan(radians/2);
     float right = top * aspectRatio;
+    float scale = 2.0f;
 
     float modelToWorld[] = {
         1, 0, 0, 0,
@@ -270,9 +333,16 @@ int main()
     };
 
     float modelToWorld_OBJ[] = {
-        1, 0, 0, 5,
+        1, 0, 0, -7,
         0, 1, 0, 0,
         0, 0, 1, -15, 
+        0, 0, 0, 1
+    };
+
+    float modelToWorld_TEA[] = {
+        scale, 0, 0, -5,
+        0, scale, 0, -3.0f,
+        0, 0, scale, -15, 
         0, 0, 0, 1
     };
 
@@ -313,6 +383,9 @@ int main()
     float rotation = 0;
     float objRotation = 0;
     float objSpeed = 0.5;
+
+    float animTimer = 0.0f;
+    float animFPS = 24.0f;
 
     double mouse_x = 0;
     double mouse_y = 0;
@@ -414,7 +487,7 @@ int main()
         glClear(GL_DEPTH_BUFFER_BIT);
 
         //First Object
-        // glUseProgram(shaderProgramTriangle);
+        glUseProgram(shaderProgramTriangle);
 
         // glActiveTexture(GL_TEXTURE0);
         // glBindTexture(GL_TEXTURE_2D, plantTextureID);
@@ -441,23 +514,23 @@ int main()
         // glBindVertexArray(VAO_Triangle);
         // glDrawArrays(GL_TRIANGLES, 0, 6);
 
-        //Second Object
+        // //Second Object
         glUseProgram(shaderProgramTriangle);
 
+        // glActiveTexture(GL_TEXTURE0);
+        // glBindTexture(GL_TEXTURE_2D, crateTextureID);
+
+        // glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_room);
+        // glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
+        // glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
+        // glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
+
+        // glBindVertexArray(VAO_Triangle_room);
+        // glDrawArrays(GL_TRIANGLES, 0, 24);
+
+        //OBJ Cube Object
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, crateTextureID);
-
-        glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_room);
-        glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
-        glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
-        glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
-
-        glBindVertexArray(VAO_Triangle_room);
-        glDrawArrays(GL_TRIANGLES, 0, 24);
-
-        //OBJ Object
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, crateTextureID);
+        glBindTexture(GL_TEXTURE_2D, houseTextureID);
 
         objRotation += objSpeed * deltaTime;
 
@@ -473,6 +546,25 @@ int main()
 
         glBindVertexArray(VAO_OBJ);
         glDrawArrays(GL_TRIANGLES, 0, OBJVertexCount);
+
+        //OBJ Tea Party Object
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, teaTextureID);
+
+        glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_TEA);
+        glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
+        glUniformMatrix4fv(projectionPointer, 1, GL_TRUE, projection);
+        glUniformMatrix4fv(toClippingSpacePointer, 1, GL_TRUE, toClippingSpace);
+
+        // glBindVertexArray(VAO_TEA);
+        // glDrawArrays(GL_TRIANGLES, 0, teaVertexCount);
+
+        animTimer += deltaTime;
+        int currentFrame = (int)(animTimer * animFPS) % animFrames.size();
+
+        glBindVertexArray(animFrames[currentFrame].VAO);
+        glDrawArrays(GL_TRIANGLES, 0, animFrames[currentFrame].vertexCount);
+
 
         //Draw foreground
         // glClear(GL_DEPTH_BUFFER_BIT);
