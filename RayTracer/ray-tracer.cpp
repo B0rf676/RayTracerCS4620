@@ -68,7 +68,7 @@ float trace_ray_distance(Vector3 origin, Vector3 direction){
   return closest_t;
 }
 
-Vector3 trace_ray(Vector3 origin, Vector3 direction, int bounces = 5){
+Vector3 trace_ray(Vector3 origin, Vector3 direction, int bounces = 10){
 
   Vector3 color = Vector3{background_color.x, background_color.y, background_color.z};
   if(bounces <= 0){
@@ -125,8 +125,10 @@ Vector3 trace_ray(Vector3 origin, Vector3 direction, int bounces = 5){
 
         float strength = max(0.f, light_direction.dot(normal));
 
+        Vector3 offset_origin = collision_point + normal * 0.001f;
+
         Vector3 diffuse = base_color * strength;
-        if(trace_ray_distance(collision_point, light_direction) != INFINITY){
+        if(trace_ray_distance(offset_origin, light_direction) != INFINITY){
           diffuse = Vector3{0,0,0};
         }
 
@@ -163,7 +165,7 @@ int main()
 
   for(const string& line: realColor){
     vector<string> colorLines = split(line, ' ');
-    if(colorLines[0].empty()){
+    if (colorLines.empty() || colorLines[0].empty()) {
       continue;
     }
 
@@ -183,62 +185,93 @@ int main()
   cout << "Colors loaded" << endl;
 
   ///Parsing obj 
-  vector<string> lines = readLines("test2.obj");
-
+  vector<string> lines = readLines("test3.obj");
   vector<Vector3> vertices;
 
-  //fallback
-  Vector3 activeColor = Vector3{255, 255, 255};
+  for (const string &line : lines) {
+    istringstream iss(line);
+    string prefix;
+    iss >> prefix;
 
-  for(const string& line: lines){
-    //cout << line << endl;
-    vector<string> parts = split(line, ' ');
-    //cout << parts[0] << endl;
-
-
-    if(parts[0] == "usemtl" && parts.size() >= 2){
-      for(size_t i = 0; i < mtlNames.size(); i++){
-        if(mtlNames[i] == parts[1]){
-          activeColor = mtlColors[i];
-          break;
-        }
+    if (prefix == "v") {
+      float x, y, z;
+      if (iss >> x >> y >> z) {
+        vertices.push_back(Vector3{x, y, z});
       }
     }
-    else if(parts[0] == "v"){
-      Vector3 vertex = Vector3{stof(parts[1]), stof(parts[2]), stof(parts[3])};
-      //cout << "Vertices: " << vertex.x << ", " << vertex.y << ", " << vertex.z << endl;
-      vertices.push_back(vertex);
+  }
+
+  // Auto-center object cause im not altering the camera manually
+  if (!vertices.empty()) {
+    Vector3 min_v = vertices[0];
+    Vector3 max_v = vertices[0];
+
+    for (const Vector3 &v : vertices) {
+      min_v.x = min(min_v.x, v.x); min_v.y = min(min_v.y, v.y); min_v.z = min(min_v.z, v.z);
+      max_v.x = max(max_v.x, v.x); max_v.y = max(max_v.y, v.y); max_v.z = max(max_v.z, v.z);
     }
-    else if(parts[0] == "f"){
 
-      vector<float> faceIndex;
+    Vector3 center = (min_v + max_v) * 0.5f;
+    Vector3 size = max_v - min_v;
+    float max_extent = max(size.x, max(size.y, size.z));
+    float scale = (max_extent > 0.0f) ? (2.0f / max_extent) : 1.0f;
 
-      for(size_t i = 1; i < parts.size(); i++){
-        if(parts[i].empty()){
-          continue;
+    for (Vector3 &v : vertices) {
+      v = (v - center) * scale;
+    }
+  }
+
+  Vector3 activeColor = Vector3{255, 255, 255};
+
+  for (const string &line : lines) {
+    istringstream iss(line);
+    string prefix;
+    iss >> prefix;
+
+    if (prefix == "usemtl") {
+      string matName;
+      if (iss >> matName) {
+        for (size_t i = 0; i < mtlNames.size(); i++) {
+          if (mtlNames[i] == matName) {
+            activeColor = mtlColors[i];
+            break;
+          }
         }
+      }
+    } else if (prefix == "f") {
+      vector<int> faceIndex;
+      string token;
 
-        vector<string> splitParts = split(parts[i], '/');
-        float vertexIndex = stof(splitParts[0]) - 1;
+      while (iss >> token) {
+        size_t slashPos = token.find('/');
+        string idxStr = (slashPos == string::npos) ? token : token.substr(0, slashPos);
+        if (idxStr.empty()) continue;
+
+        int idx = stoi(idxStr);
+        int vertexIndex = (idx > 0) ? (idx - 1) : (static_cast<int>(vertices.size()) + idx);
         faceIndex.push_back(vertexIndex);
       }
 
-      for(size_t i = 1; i + 1 < faceIndex.size(); i++){
+      for (size_t i = 1; i + 1 < faceIndex.size(); i++) {
+        if (faceIndex[0] < 0 || faceIndex[0] >= static_cast<int>(vertices.size()) ||
+            faceIndex[i] < 0 || faceIndex[i] >= static_cast<int>(vertices.size()) ||
+            faceIndex[i + 1] < 0 || faceIndex[i + 1] >= static_cast<int>(vertices.size())) {
+          continue;
+        }
 
-        Vector3 vertex1 = vertices[faceIndex[0]];
-        Vector3 vertex2 = vertices[faceIndex[i]];
-        Vector3 vertex3 = vertices[faceIndex[i + 1]];
-
-        Triangle triangle = Triangle{vertex1, vertex2, vertex3, activeColor};
-        triangles.push_back(triangle);
-
+        triangles.push_back(Triangle{
+          vertices[faceIndex[0]],
+          vertices[faceIndex[i]],
+          vertices[faceIndex[i + 1]],
+          activeColor
+        });
       }
     }
-  }  
+  }
 
   cout << "Triangles loaded: " << triangles.size() << endl;
 
-  Vector3 camera_origin = Vector3{0, 0, 1};
+  Vector3 camera_origin = Vector3{0, 0.5f, 3.0f};
   Vector3 camera_look_at = Vector3{0, 0, 0};
   Vector3 camera_up = Vector3{0, 1, 0};
 
